@@ -1,106 +1,97 @@
 # Micro Homelab — Network Engineering Journal
 
-A small homelab for learning routing, switching, DNS, virtualization and remote administration. Updated through **11 October 2026**.
+A small homelab for learning routing, switching, DNS, virtualization, remote administration and service operations. Documentation refreshed **24 December 2026**, using the latest supplied network map dated **19 December 2026** and earlier setup/test reports.
 
-**Public, anonymized edition:** Addresses, hostnames and SSIDs are substitutes. `192.0.2.0/24` represents the existing LAN and future Homelab, `198.51.100.0/24` the upstream, and `203.0.113.0/24` Guest. Trusted uses `<TRUSTED_NET>/24` and `<TRUSTED_GW>` placeholders. All four real subnets are distinct `/24` networks. These are not deployment addresses; never derive a real subnet from its VLAN number. Public resolvers and vendor links are retained.
-
-Original screenshots, credentials and configuration exports are excluded. See [privacy notes](docs/privacy.md).
+**Public, anonymized edition:** All deployment addresses, host identities, account details and private service URLs are replaced or omitted. `192.0.2.0/24` represents Homelab, `198.51.100.0/24` represents the ISP transit network, and `203.0.113.0/24` represents Guest. Management, Trusted and Development use symbolic placeholders for three additional distinct `/24` subnets. These are documentation values, not deployment settings. VLAN numbers do not determine IP addresses. See [privacy notes](docs/privacy.md).
 
 ## Resume here
 
-**Guest Wi-Fi is reported working and isolated. Homelab VLAN 10 and Trusted VLAN 20 are staged; endpoint migration has not been demonstrated.** Finish segmentation before choosing additional HP workloads.
+The wired VLAN migration is complete in the last reported topology. The core host runs lightweight infrastructure; the compute host now runs a Minecraft server VM and a separate development VM with restricted network access.
 
-1. Read the [session handoff](docs/HANDOFF.md) for the current stopping point.
-2. Follow the [VLAN migration runbook](docs/vlan-migration.md) for settings and validation gates.
-3. Use the [roadmap](docs/roadmap.md) for future goals.
+1. [Current architecture](docs/architecture.md) — physical links, VLANs, DNS and failure dependencies.
+2. [VLAN and firewall runbook](docs/vlan-migration.md) — deployed membership, observed policy and validation gaps.
+3. [Service operations](docs/services.md) — Minecraft, Vaultwarden, development and retired AI workload.
+4. [Session handoff](docs/HANDOFF.md) — outstanding checks and sensible next steps.
 
-## Current status
+## Network overview
 
-| Component or milestone | Recorded state |
-|---|---|
-| Cudy WR3000 v1 / EU1.0 | OpenWrt 25.12.5 installed; LuCI and SSH accessed |
-| ISP uplink | Working 5 GHz station connection through `wwan`, in WAN zone |
-| Main Wi-Fi | Separate 2.4 GHz AP; still attached to logical interface `lan` |
-| Guest Wi-Fi | Separate subnet/zone; internet and isolation confirmed by user |
-| Guest peer isolation / IPv6 | Full two-client and IPv6 validation not recorded |
-| ES205G management | Reachable at selected static address after discovery/reconfiguration |
-| ES205G VLANs | 802.1Q enabled; VLANs 10 and 20 tagged on port 1; endpoint ports still VLAN 1 |
-| OpenWrt VLANs | LAN shown on `br-lan.1`; Trusted on `br-lan.20` with its own gateway |
-| Trusted firewall | INPUT exceptions reviewed; corrections and new FORWARD rules supplied, final verification pending |
-| AdGuard dashboard | Port 80 is the working-address candidate; `:3000` caused trouble; check final HTTP/HTTPS URL |
-| Server/desktop migration | Not demonstrated; target VLAN design is not yet fully deployed |
-| VAIO, alias `pve-core` | Proxmox host; native AdGuard, Tailscale and PDM in separate LXCs |
-| HP, alias `pve-compute` | Proxmox installed and registered in PDM; no selected compute workload yet |
-| Both PVE hosts | Last reported PVE 9.2.21, kernel `7.0.14-22-pve` on 8 October |
-| DNS | Filtering, stopped-container fallback and restoration demonstrated on 6 October |
-| Tailscale | Connection reported successful; restart/mobile-data tests not separately recorded |
-| PDM 1.1.7 | Both independent hosts online in one dashboard; no PVE cluster |
-| NPM / media / password manager | Planned options; not deployed |
+```mermaid
+flowchart TD
+    ISP["ISP gateway"] -->|"Wi-Fi / wwan"| R["Cudy WR3000 / OpenWrt"]
+    R -->|"LAN1: U1, T10/20/30"| S["Omada ES205G"]
+    R --> G["Guest Wi-Fi"]
+    S -->|"Port 2: U10"| V["VAIO / pve-core"]
+    S -->|"Port 3: U10, T30"| H["HP / pve-compute"]
+    S -->|"Port 5: U20"| D["Trusted desktop"]
+    V --> A["AdGuard, Tailscale, PDM, Vaultwarden"]
+    H -->|"VLAN 10"| M["Minecraft VM 110"]
+    H -->|"VLAN 30"| B["Development VM 100"]
+```
 
-“Shown” means supplied evidence was reviewed. “Reported” means user confirmation. “Supplied” or “planned” means guidance without final verification.
+U = untagged; T = tagged. Port 4 is spare (untagged VLAN 10). Switch management remains on VLAN 1 in its own subnet. The compute host uses a VLAN-aware `vmbr0` bridge, carrying its management and both guests over one cable.
 
 ## Hardware and roles
 
 | Device | Hardware | Role |
 |---|---|---|
-| ISP gateway | Existing ISP router | Upstream internet and Wi-Fi |
+| ISP gateway | Existing ISP router | Upstream internet and NAT |
 | Lab router | Cudy WR3000 v1 | DHCP, DNS forwarding, routing, firewall and Wi-Fi |
-| Switch | TP-Link ES205G, five Gigabit RJ45 ports | Layer 2 VLAN membership and Ethernet connectivity |
-| Core host | Older Sony VAIO, 4 GB installed RAM | Lightweight infrastructure guests |
-| Compute host | HP EliteDesk 705 G4 DM; Ryzen 5 PRO 2400G, 8 GB DDR4, 256 GB NVMe | Proxmox capacity for heavier workloads |
-| Workstation | Desktop PC | Administration and experiments |
+| Switch | TP-Link Omada ES205G, five Gigabit Ethernet ports | VLAN membership and Ethernet connectivity |
+| Core host (`pve-core`) | Sony VAIO, Pentium B950, 4 GB installed RAM | Infrastructure LXCs; no usable `/dev/kvm` at last check |
+| Compute host (`pve-compute`) | HP EliteDesk 705 G4 DM, Ryzen 5 PRO 2400G, 16 GB DDR4, 256 GB NVMe | Minecraft and development VMs |
+| Workstation | Wired Windows desktop | Administration and VS Code Remote SSH |
 
-The VAIO battery powers only the laptop. PDM aggregates management; this is not a high-availability deployment.
+The HP RAM upgrade was verified: two 8 GB DDR4 modules, configured at 2667 MT/s; Linux reported 14 GiB usable. The VAIO battery powers only the laptop. PDM aggregates two independent hosts; no PVE cluster or HA configuration is recorded.
 
-## Address and service plan
+## Network and service inventory
 
-| Role | Documentation address | Interface / service |
-|---|---|---|
-| Upstream gateway | `198.51.100.1` | Cudy `wwan` uses upstream DHCP |
-| Existing LAN → Homelab | `192.0.2.0/24` | Keep the real subnet during migration |
-| Cudy LAN / future Homelab | `192.0.2.1` | Currently `lan` on `br-lan.1`; target `br-lan.10` |
-| Switch | `192.0.2.2` | HTTP 80; management VLAN decision pending |
-| VAIO / `pve-core` | `192.0.2.3` | PVE HTTPS 8006; SSH 22 |
-| HP / `pve-compute` | `192.0.2.4` | PVE HTTPS 8006; SSH 22 |
-| AdGuard / CT 100 | `192.0.2.5` | DNS TCP/UDP 53; dashboard port to verify |
-| Tailscale / CT 102 | `192.0.2.6` | Subnet router hosted on VAIO |
-| NPM | `192.0.2.7` | Proposed, not deployed |
-| PDM / CT 200 | `192.0.2.10` | HTTPS 8443 |
-| Trusted | `<TRUSTED_NET>/24` | `trusted`, `br-lan.20`, gateway/DNS `<TRUSTED_GW>` |
-| Guest | `192.168.5.0/24` | `guest`, `br-guest`, gateway/DNS `192.168.5.1` |
-| Existing LAN infrastructure / DHCP | `.2`–`.20` / `.21`–`.254` | Keep the allocation for Homelab |
-| Trusted and Guest DHCP | Host numbers `.100`–`.249` | Start 100, limit 150; lease 12h proposed/recorded |
+| Segment | VLAN | OpenWrt device / zone | Documentation subnet / gateway |
+|---|---:|---|---|
+| ISP transit | — | `wwan` / `wan` | `198.51.100.0/24` / `198.51.100.1` (ISP) |
+| Management | 1 | `br-lan.1` / `lan` | `<MGMT_NET>/24` / `<MGMT_GW>` |
+| Guest Wi-Fi | — | `br-guest` / `guest` | `203.0.113.0/24` / `203.0.113.1` |
+| Homelab | 10 | `br-lan.10` / `homelab` | `192.0.2.0/24` / `192.0.2.1` |
+| Trusted | 20 | `br-lan.20` / `trusted` | `<TRUSTED_NET>/24` / `<TRUSTED_GW>` |
+| Development | 30 | `br-lan.30` / `dev` (documentation alias) | `<DEV_NET>/24` / `<DEV_GW>` |
 
-Clients use their own Cudy subnet gateway as DNS. Cudy prefers AdGuard upstream with an independent public fallback. DHCP stays on Cudy.
+| Role | Host / guest | Documentation endpoint | Last recorded status |
+|---|---|---|---|
+| Switch management | VLAN 1 | `<MGMT_SWITCH>`; HTTP 80 | Last known placement |
+| Core PVE | VAIO | `192.0.2.3`; HTTPS 8006, SSH 22 | Running at last report |
+| Compute PVE | HP | `192.0.2.4`; HTTPS 8006, SSH 22 | Running at last report |
+| AdGuard Home | Core CT 100 | `192.0.2.5`; DNS 53, dashboard 80 | Deployed; blocking and fallback observed |
+| AI-memory guest | Core CT 101 | DHCP | Last seen stopped |
+| Tailscale subnet router | Core CT 102 | `192.0.2.6` | Deployed; remote connection reported |
+| Vaultwarden | Core CT 103 | `<VAULT_IP>`; tailnet HTTPS 443 | Docker healthy; private HTTPS and account setup reported |
+| PDM | Core CT 200 | `192.0.2.10`; HTTPS 8443 | Deployed; earlier two-host dashboard verified |
+| Minecraft | Compute VM 110 | `<MINECRAFT_IP>`; TCP 25565 | Private and external connections reported working |
+| Development | Compute VM 100 | `<DEV_VM>`; SSH 22 | Debian 13; VLAN 30, DHCP reservation, key-only SSH |
+| Trusted desktop | VLAN 20 | `<TRUSTED_PC>` | DHCP reservation; administration and remote development |
+| Former AI assistant | Previously on compute host | — | Deleted; no active service claimed |
 
-## Physical connections
+## Current operating state
 
-The latest supplied hand drawing supersedes the earlier planned server-port order.
+- **Segmentation:** management, Homelab, Trusted and Development VLANs are deployed in the supplied December map; Guest has a separate wireless bridge. The development VM can initiate only limited WAN traffic plus router DNS/DHCP. Public web access is port-based, not a domain allowlist.
+- **DNS:** clients use their own Cudy gateway; the router forwards to AdGuard with a public fallback in the recorded design. The fallback can bypass filtering. The local-AI DNS rebind warning was understood; a local exception was deferred.
+- **Public access:** Minecraft Java has a TCP 25565 forwarding path through both IPv4 NAT routers. Vaultwarden uses Tailscale Serve; no public Vaultwarden forwarding is recorded.
+- **Firmware:** OpenWrt 25.12.5 was last confirmed; an Attended Sysupgrade image for 25.12.6 was built after a configuration backup. Successful installation was not confirmed. VAIO later reported PVE 9.3.0 / manager 9.3.1; compute-host version needs a fresh check.
+- **Remaining:** backup/restore coverage, firmware/power-cycle verification, complete IPv6 and guest-peer isolation tests, and review of the retired assistant's remaining port 8000 rules. See the [roadmap](docs/roadmap.md).
 
-| Connection | Current allocation | Final target |
-|---|---|---|
-| ISP → Cudy | 5 GHz Wi-Fi station | Retain until a wired uplink is practical |
-| Cudy LAN1 → switch | Port 1; 0.5 m Cat6 | Trunk carrying tagged VLANs 10 and 20 |
-| VAIO → switch | Port 2 | Untagged/access VLAN 10, PVID 10 |
-| HP → switch | Port 3 | Untagged/access VLAN 10, PVID 10 |
-| Expansion | Port 4 spare | Future assignment undecided |
-| Desktop → switch | Port 5; long Cat6 | Untagged/access VLAN 20, PVID 20 |
-
-Endpoints have not been shown in the target VLANs. Switch management is currently VLAN 1.
+“Shown” means user-supplied output or configuration evidence. “Reported” means user confirmation. “Last recorded” is a checkpoint, not a live health check. Recommendations and pending tests do not establish deployment.
 
 ## Documentation index
 
 - [Architecture, DNS and availability](docs/architecture.md)
-- [Configuration journal, chapters 01–26](docs/configuration-journal.md)
-- [Sanitized observations and tests](docs/sanitized-evidence.md)
-- [VLAN migration and firewall runbook](docs/vlan-migration.md)
+- [Configuration journal — historical chapters and later milestones](docs/configuration-journal.md)
+- [Sanitized observations and tests](docs/evidence.md)
+- [VLAN and firewall runbook](docs/vlan-migration.md)
+- [Service operations](docs/services.md)
 - [Session handoff](docs/HANDOFF.md)
 - [Future goals and completion criteria](docs/roadmap.md)
 - [Update history](docs/changelog.md)
 - [Privacy notes](docs/privacy.md)
 - [Screenshot handling](assets/screenshots/README.md)
 
-No network changes were executed for this documentation update. This package has not been pushed to GitHub.
+References: [OpenWrt device information](https://openwrt.org/toh/hwdata/cudy/cudy_wr3000_v1), [OpenWrt DSA](https://openwrt.org/docs/guide-user/network/dsa/converting-to-dsa), [ES205G support](https://support.omadanetworks.com/en/product/es205g/v1/), [PDM documentation](https://pdm.proxmox.com/docs/), [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737).
 
-References: [OpenWrt WR3000 v1](https://openwrt.org/toh/hwdata/cudy/cudy_wr3000_v1), [DSA](https://openwrt.org/docs/guide-user/network/dsa/converting-to-dsa), [ES205G support](https://support.omadanetworks.com/en/product/es205g/v1/), [PDM documentation](https://pdm.proxmox.com/docs/), [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737).
 
